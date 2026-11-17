@@ -11,7 +11,7 @@ static int __init hello_init (void)
     int num;
     printk(KERN_INFO "Hello module initiallzing...\n");
     num = alloc_chrdev_region(&dev_num, 0, 1, "hw-module-test");
-    printk(KERN_INFO "Hello module allocated %d\n", dev_num);
+    printk(KERN_INFO "Hello module allocated Major - %d, Minor - %d\n", Major(dev_num), Minor(dev_num));
     return 0;
 }
 

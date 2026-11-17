@@ -9,4 +9,4 @@
 
 # clean:
 # 	$(MAKE) CROSS_COMPILE=$(CROSS_COMPILE) -C $(ROOTDIR) ARCH=$(ARCH) M=$(PWD) clean
-obj-$(CONFIG_HELLO) += hello.o
+obj-m += hello.o
