@@ -21,8 +21,29 @@ typedef struct
 static my_data data = {0};
 static const int minor_min = 0;
 static const int minor_range = 1;
+
+static int my_open(struct inode *ino, struct file *filp)
+{
+    my_data* dataptr = container_of (ino->i_cdev, my_data, cdev);
+    filp->private_data = dataptr;
+    dataptr->open_counter++;
+    printk(KERN_INFO "Hello module open counter: %d\n", dataptr->open_counter);
+    return 0;
+}
+
+static int my_release(struct inode *ino, struct file *filp)
+{
+    my_data* dataptr = container_of (ino->i_cdev, my_data, cdev);
+    filp->private_data = dataptr;
+    dataptr->open_counter--;
+    printk(KERN_INFO "Hello module open counter: %d\n", dataptr->open_counter);
+    return 0;
+}
+
 static const struct file_operations fops = {
-    .owner = THIS_MODULE
+    .owner = THIS_MODULE,
+    .open = my_open,
+    .release = my_release
 };
 
 
