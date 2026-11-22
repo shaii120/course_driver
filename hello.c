@@ -7,13 +7,23 @@
 
 MODULE_LICENSE("GPL");
 
-static dev_t dev_num;
-static struct cdev my_cdev;
+typedef struct
+{
+    struct cdev cdev;
+    struct class *class;
+    struct device *device;
+    dev_t dev_num;
+    
+    int open_counter;
+} my_data;
+
+
+static my_data data = {0};
+static const int minor_min = 0;
+static const int minor_range = 1;
 static const struct file_operations fops = {
-    .owner = THIS_MODULE,
+    .owner = THIS_MODULE
 };
-static struct class *my_class;
-static struct device *my_device;
 
 
 static int __init hello_init (void)
@@ -21,47 +31,47 @@ static int __init hello_init (void)
     int err_code;
     printk(KERN_INFO "Hello module initiallzing...\n");
 
-    err_code = alloc_chrdev_region(&dev_num, 0, 1, "hw-module-test");
+    err_code = alloc_chrdev_region(&data.dev_num, minor_min, minor_range, "hw-module-test");
     if(err_code < 0)
         return err_code;
 
-    cdev_init(&my_cdev, &fops);
-    err_code = cdev_add(&my_cdev, dev_num, 1);
+    cdev_init(&data.cdev, &fops);
+    err_code = cdev_add(&data.cdev, data.dev_num, 1);
     if(err_code < 0)
         goto unregiter_cdev;
 
-    my_class = class_create("hw_module_class");
-    if (IS_ERR(my_class))
+    data.class = class_create("hw_module_class");
+    if (IS_ERR(data.class))
     {
-        err_code = PTR_ERR(my_class);
+        err_code = PTR_ERR(data.class);
         goto delete_cdev;
     }
     
-    my_device = device_create(my_class, NULL, dev_num, NULL, "hw-module-test");
-    if (IS_ERR(my_device))
+    data.device = device_create(data.class, NULL, data.dev_num, NULL, "hw-module-test");
+    if (IS_ERR(data.device))
     {
-        err_code = PTR_ERR(my_device);
+        err_code = PTR_ERR(data.device);
         goto destroy_class;
     }
     
-    printk(KERN_INFO "Hello module allocated Major - %d, Minor - %d\n", MAJOR(dev_num), MINOR(dev_num));
+    printk(KERN_INFO "Hello module allocated Major - %d, Minor - %d\n", MAJOR(data.dev_num), MINOR(data.dev_num));
     return 0;
 
 destroy_class:
-    class_destroy(my_class);
+    class_destroy(data.class);
 delete_cdev:
-    cdev_del(&my_cdev);
+    cdev_del(&data.cdev);
 unregiter_cdev:
-    unregister_chrdev_region(dev_num, 1);
+    unregister_chrdev_region(data.dev_num, 1);
     return err_code;    
 }
 
 static void __exit hello_exit (void)
 {
-    device_destroy(my_class, dev_num);
-    class_destroy(my_class);
-    cdev_del(&my_cdev);
-    unregister_chrdev_region(dev_num, 1);
+    device_destroy(data.class, data.dev_num);
+    class_destroy(data.class);
+    cdev_del(&data.cdev);
+    unregister_chrdev_region(data.dev_num, 1);
     printk(KERN_INFO "Hello module ending...\n");
 }
 
