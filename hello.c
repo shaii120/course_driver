@@ -1,3 +1,4 @@
+#include "hello_ioctl.h"
 #include <linux/module.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>
@@ -6,6 +7,7 @@
 #include <linux/device.h>
 #include <linux/platform_device.h>
 #include <linux/of.h>
+#include <linux/uaccess.h>
 
 
 MODULE_LICENSE("GPL");
@@ -19,6 +21,7 @@ typedef struct
 
     int buffer_head;
     int buffer_tail;
+    int buffer_used;
     char buff[4096];
     
     int open_counter;
@@ -76,13 +79,9 @@ static void trivial_remove (struct platform_device *pdev)
 static ssize_t my_read(struct file *filp, char __user *buff, size_t count, loff_t *offp)
 {
     my_data* dataptr = filp->private_data;
-    int copied = 0, written = 0, amount_to_copy;
+    int copied = 0, amount_to_copy;
     
-    if(dataptr->buffer_tail < dataptr->buffer_head)
-        written = dataptr->buffer_head - dataptr->buffer_tail;
-    else
-        written = sizeof(dataptr->buff) - (dataptr->buffer_tail - dataptr->buffer_head);
-    if(count > written)
+    if(count > dataptr->buffer_used)
         return -ENOMEM;
 
     while(copied < count)
@@ -94,6 +93,7 @@ static ssize_t my_read(struct file *filp, char __user *buff, size_t count, loff_
         if(copy_to_user(buff+copied, &dataptr->buff[dataptr->buffer_tail + copied], amount_to_copy) > 0)
             return -EFAULT;
         copied += amount_to_copy;
+        dataptr->buffer_used -= amount_to_copy;
     }
     dataptr->buffer_tail += count;
     return count;
@@ -102,13 +102,9 @@ static ssize_t my_read(struct file *filp, char __user *buff, size_t count, loff_
 static ssize_t my_write(struct file *filp, const char __user *buff, size_t count, loff_t *offp)
 {
     my_data* dataptr = filp->private_data;
-    int copied = 0, free = 0, amount_to_copy;
+    int copied = 0, amount_to_copy;
     
-    if(dataptr->buffer_tail < dataptr->buffer_head)
-        free = sizeof(dataptr->buff) - (dataptr->buffer_head - dataptr->buffer_tail);
-    else
-        free = dataptr->buffer_tail - dataptr->buffer_head;
-    if(count > free)
+    if(count > sizeof(dataptr->buff) - dataptr->buffer_used)
         return -ENOMEM;
 
     while(copied < count)
@@ -120,10 +116,39 @@ static ssize_t my_write(struct file *filp, const char __user *buff, size_t count
         if(copy_from_user(&dataptr->buff[dataptr->buffer_head + copied], buff+copied, amount_to_copy) > 0)
             return -EFAULT;
         copied += amount_to_copy;
+        dataptr->buffer_used += amount_to_copy;
     }
     dataptr->buffer_head += count;
     return count;
 }
+
+static long my_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+{
+    my_data *dataptr = filp->private_data;
+
+    if (_IOC_TYPE(cmd) != HW_IOC_MAGIC)
+        return -ENOTTY;
+
+    switch (cmd)
+    {
+        case HW_IOC_GET_OPEN_COUNT:
+            if (copy_to_user((int __user *)arg, &dataptr->open_counter, sizeof(int)))
+                return -EFAULT;
+            printk(KERN_INFO "Hello-module: ioctl returned open_counter = %d\n", dataptr->open_counter);
+            break;
+
+        case HW_IOC_RESET_OPEN_COUNT:
+            dataptr->open_counter = 0;
+            printk(KERN_INFO "Hello-module: ioctl reset open_counter to 0\n");
+            break;
+
+        default:
+            return -ENOTTY;
+    }
+
+    return 0;
+}
+
 
 static const struct file_operations fops = {
     .owner = THIS_MODULE,
@@ -191,6 +216,6 @@ static void __exit hello_exit (void)
     printk(KERN_INFO "Hello module ending...\n");
 }
 
-// module_init(hello_init);
-// module_exit(hello_exit);
-module_platform_driver(dt_driver);
+module_init(hello_init);
+module_exit(hello_exit);
+// module_platform_driver(dt_driver);
