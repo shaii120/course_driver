@@ -155,7 +155,8 @@ static const struct file_operations fops = {
     .open = my_open,
     .release = my_release,
     .write = my_write,
-    .read = my_read
+    .read = my_read,
+    .unlocked_ioctl = my_ioctl,
 };
 
 static struct platform_driver dt_driver = {
