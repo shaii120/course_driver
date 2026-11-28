@@ -4,6 +4,9 @@
 #include <linux/cdev.h>
 #include <linux/fs.h>
 #include <linux/device.h>
+#include <linux/platform_device.h>
+#include <linux/of.h>
+
 
 MODULE_LICENSE("GPL");
 
@@ -13,6 +16,10 @@ typedef struct
     struct class *class;
     struct device *device;
     dev_t dev_num;
+
+    int buffer_head;
+    int buffer_tail;
+    char buff[4096];
     
     int open_counter;
 } my_data;
@@ -21,6 +28,8 @@ typedef struct
 static my_data data = {0};
 static const int minor_min = 0;
 static const int minor_range = 1;
+static const struct of_device_id my_of_match[] = {{ .compatible = "Shai Node, compatible string" },{},};
+MODULE_DEVICE_TABLE(of, my_of_match);
 
 static int my_open(struct inode *ino, struct file *filp)
 {
@@ -40,12 +49,98 @@ static int my_release(struct inode *ino, struct file *filp)
     return 0;
 }
 
+static int trivial_probe (struct platform_device *pdev)
+{
+    struct device *dev = &pdev->dev;
+    u32 custom_num = 0;
+    int ret;
+
+    ret = of_property_read_u32(dev->of_node, "some_size_var", &custom_num);
+    if (ret == 0)
+    {
+        dev_info(dev, "Read from DT -> some_size_var = %u\n", custom_num);
+    }
+    else
+    {
+        dev_warn(dev, "Failed to read some_size_var\n");
+    }
+
+    return 0;
+}
+
+static void trivial_remove (struct platform_device *pdev)
+{
+    
+}
+
+static ssize_t my_read(struct file *filp, char __user *buff, size_t count, loff_t *offp)
+{
+    my_data* dataptr = filp->private_data;
+    int copied = 0, written = 0, amount_to_copy;
+    
+    if(dataptr->buffer_tail < dataptr->buffer_head)
+        written = dataptr->buffer_head - dataptr->buffer_tail;
+    else
+        written = sizeof(dataptr->buff) - (dataptr->buffer_tail - dataptr->buffer_head);
+    if(count > written)
+        return -ENOMEM;
+
+    while(copied < count)
+    {
+        if(dataptr->buffer_tail < dataptr->buffer_head)
+            amount_to_copy = count;
+        else
+            amount_to_copy = min(count, sizeof(dataptr->buff) - dataptr->buffer_tail);
+        if(copy_to_user(buff+copied, &dataptr->buff[dataptr->buffer_tail + copied], amount_to_copy) > 0)
+            return -EFAULT;
+        copied += amount_to_copy;
+    }
+    dataptr->buffer_tail += count;
+    return count;
+}
+
+static ssize_t my_write(struct file *filp, const char __user *buff, size_t count, loff_t *offp)
+{
+    my_data* dataptr = filp->private_data;
+    int copied = 0, free = 0, amount_to_copy;
+    
+    if(dataptr->buffer_tail < dataptr->buffer_head)
+        free = sizeof(dataptr->buff) - (dataptr->buffer_head - dataptr->buffer_tail);
+    else
+        free = dataptr->buffer_tail - dataptr->buffer_head;
+    if(count > free)
+        return -ENOMEM;
+
+    while(copied < count)
+    {
+        if(dataptr->buffer_tail < dataptr->buffer_head)
+            amount_to_copy = min(count, sizeof(dataptr->buff) - dataptr->buffer_head);
+        else
+            amount_to_copy = count;
+        if(copy_from_user(&dataptr->buff[dataptr->buffer_head + copied], buff+copied, amount_to_copy) > 0)
+            return -EFAULT;
+        copied += amount_to_copy;
+    }
+    dataptr->buffer_head += count;
+    return count;
+}
+
 static const struct file_operations fops = {
     .owner = THIS_MODULE,
     .open = my_open,
-    .release = my_release
+    .release = my_release,
+    .write = my_write,
+    .read = my_read
 };
 
+static struct platform_driver dt_driver = {
+    .probe = trivial_probe,
+    .remove = trivial_remove,
+    .driver = {
+        .name = "trivial",
+        .of_match_table = of_match_ptr(my_of_match),
+    },
+};
 
 static int __init hello_init (void)
 {
@@ -96,5 +191,6 @@ static void __exit hello_exit (void)
     printk(KERN_INFO "Hello module ending...\n");
 }
 
-module_init(hello_init);
-module_exit(hello_exit);
+// module_init(hello_init);
+// module_exit(hello_exit);
+module_platform_driver(dt_driver);
